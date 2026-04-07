@@ -3,11 +3,9 @@
 
 int main() {
     printf("Hello from container!\n");
-
-    for(int i = 0; i < 5; i++) {
-        printf("Running... %d\n", i);
-        sleep(1);
+    while(1) {
+        printf("Running...\n");
+        sleep(2);
     }
-
     return 0;
 }

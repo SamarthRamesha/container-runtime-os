@@ -4,150 +4,140 @@
 #include <sys/wait.h>
 #include <string.h>
 #include <time.h>
-#include <sys/mount.h>
 #include <stdlib.h>
-#include <sys/stat.h>
+#include <signal.h>
 
-// ===============================
-// STRUCT FOR METADATA
-// ===============================
+//container metadata (Samarth + Ritesh)
 typedef struct {
     int id;
     pid_t pid;
     time_t start_time;
     char state[20];
+    int restart_count;
 } Container;
 
-// ===============================
-// MAIN FUNCTION
-// ===============================
+Container containers[3];
+int n = 3;
+
+//root filesystem paths (Samarth)
+char *rootfs_paths[] = {
+    "rootfs-alpha",
+    "rootfs-beta",
+    "rootfs-gamma"
+};
+
+//signal handling flag (Ritesh)
+int shutdown_flag = 0;
+
+// Signal Handling (Ritesh)
+void handle_signal(int sig)
+{
+    shutdown_flag = 1;
+}
+
+//container creation and execution (Samarth)
+void start_container(int i)
+{
+    pid_t pid = fork();
+
+    if(pid < 0)
+    {
+        perror("Fork failed");
+        return;
+    }
+
+    if(pid == 0)
+    {
+        printf("[Container %d] Starting...\n", i);
+        printf("[Container %d] Running program...\n", i);
+
+        //program execution (execvp) (Samarth)
+        char path[100];
+        sprintf(path, "%s/test_program", rootfs_paths[i]);
+
+        char *args[] = {path, NULL};
+        execvp(path, args);
+        execvp(args[0], args);
+
+        perror("exec failed");
+        exit(1);
+    }
+    else
+    {
+        //metadata tracking (Samarth)
+        containers[i].pid = pid;
+        containers[i].start_time = time(NULL);
+        strcpy(containers[i].state, "running");
+
+        printf("[Supervisor] Started Container %d (PID: %d)\n", i, pid);
+    }
+}
+
+//main supervisor logic
 int main()
 {
-    // Container root filesystems
-    char *rootfs_paths[] = {
-        "rootfs-alpha",
-        "rootfs-beta",
-        "rootfs-gamma"
-    };
+    //signal setup (Ritesh)
+    signal(SIGINT, handle_signal);
 
-    int n = 3;
-
-    Container containers_meta[10];
-
-    // ===============================
-    // CREATE CONTAINERS
-    // ===============================
+    // container initialization (Samarth)
     for(int i = 0; i < n; i++)
     {
-        pid_t pid = fork();
+        containers[i].id = i;
+        containers[i].restart_count = 0;
+        strcpy(containers[i].state, "stopped");
 
-        if(pid < 0)
-        {
-            perror("Fork failed");
-            return 1;
-        }
-
-        if(pid == 0)
-        {
-            // ===============================
-            // CHILD PROCESS = CONTAINER
-            // ===============================
-            printf("[Container %d] Started\n", i);
-
-            // Step 1: isolate filesystem
-            if(chroot(rootfs_paths[i]) != 0)
-            {
-                perror("chroot failed");
-                exit(1);
-            }
-
-            // Step 2: move to new root
-            chdir("/");
-
-            // Step 3: mount /proc
-            #ifdef __linux__
-                mkdir("/proc", 0555);
-
-                if(mount("proc", "/proc", "proc", 0, NULL) != 0)
-                {
-                    perror("mount failed");
-                }
-            #else
-                printf("Skipping /proc mount (not supported on macOS)\n");
-            #endif
-
-            // Step 4: run program inside container
-            printf("[Container %d] Executing test_program...\n", i);
-
-            char *args[] = {"/test_program", NULL};
-            execvp(args[0], args);
-
-            perror("exec failed");
-            exit(1);
-        }
-        else
-        {
-            // ===============================
-            // PARENT PROCESS = SUPERVISOR
-            // ===============================
-            containers_meta[i].id = i;
-            containers_meta[i].pid = pid;
-            containers_meta[i].start_time = time(NULL);
-            strcpy(containers_meta[i].state, "running");
-
-            printf("[Supervisor] Started Container %d (PID: %d)\n", i, pid);
-        }
+        start_container(i);
     }
 
-    // ===============================
-    // PRINT METADATA
-    // ===============================
-    printf("\n=== Container Metadata ===\n");
-    for(int i = 0; i < n; i++)
+    //monitoring and restart logic (Ritesh)
+    while(!shutdown_flag)
     {
-        printf("Container %d | PID: %d | State: %s\n",
-            containers_meta[i].id,
-            containers_meta[i].pid,
-            containers_meta[i].state);
-    }
-
-    // ===============================
-    // WAIT FOR ANY CHILD (NO ZOMBIES)
-    // ===============================
-    int finished = 0;
-
-    while(finished < n)
-    {
-        pid_t done_pid = waitpid(-1, NULL, 0);
-
-        if(done_pid > 0)
+        for(int i = 0; i < n; i++)
         {
-            for(int i = 0; i < n; i++)
+            if(containers[i].pid <= 0)
+                continue;
+
+            int status;
+            pid_t result = waitpid(containers[i].pid, &status, WNOHANG);
+
+            if(result == 0)
+                continue;
+
+            if(result > 0)
             {
-                if(containers_meta[i].pid == done_pid)
+                printf("[Supervisor] Container %d exited\n", i);
+
+                strcpy(containers[i].state, "exited");
+                containers[i].pid = -1;
+
+                //restart mechanism (Ritesh)
+                if(containers[i].restart_count < 2)
                 {
-                    strcpy(containers_meta[i].state, "exited");
-                    printf("[Supervisor] Container %d (PID %d) exited\n",
-                           containers_meta[i].id, done_pid);
-                    break;
+                    printf("[Supervisor] Restarting Container %d...\n", i);
+                    containers[i].restart_count++;
+
+                    sleep(1);
+                    start_container(i);
                 }
             }
+        }
 
-            finished++;
+        sleep(1);
+    }
+
+    //graceful shutdown (Ritesh)
+    printf("\n[Supervisor] Shutting down...\n");
+
+    for(int i = 0; i < n; i++)
+    {
+        if(containers[i].pid > 0)
+        {
+            kill(containers[i].pid, SIGKILL);
+            waitpid(containers[i].pid, NULL, 0);
         }
     }
 
-    // ===============================
-    // FINAL STATUS
-    // ===============================
-    printf("\n=== Final Container States ===\n");
-    for(int i = 0; i < n; i++)
-    {
-        printf("Container %d | PID: %d | State: %s\n",
-            containers_meta[i].id,
-            containers_meta[i].pid,
-            containers_meta[i].state);
-    }
+    printf("[Supervisor] All containers stopped\n");
 
     return 0;
 }
