@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# binaries
+supervisor
+*.out
+*.o
+
+# logs
+*.log
