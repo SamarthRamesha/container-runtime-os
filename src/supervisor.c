@@ -25,9 +25,9 @@ int main()
 {
     // Container root filesystems
     char *rootfs_paths[] = {
-        "../rootfs-alpha",
-        "../rootfs-beta",
-        "../rootfs-gamma"
+        "rootfs-alpha",
+        "rootfs-beta",
+        "rootfs-gamma"
     };
 
     int n = 3;
@@ -64,10 +64,7 @@ int main()
             // Step 2: move to new root
             chdir("/");
 
-            // Step 3: create /proc
-            mkdir("/proc", 0555);
-
-            // Step 4: mount /proc
+            // Step 3: mount /proc
             #ifdef __linux__
                 mkdir("/proc", 0555);
 
@@ -79,7 +76,9 @@ int main()
                 printf("Skipping /proc mount (not supported on macOS)\n");
             #endif
 
-            // Step 5: run program inside container
+            // Step 4: run program inside container
+            printf("[Container %d] Executing test_program...\n", i);
+
             char *args[] = {"/test_program", NULL};
             execvp(args[0], args);
 
