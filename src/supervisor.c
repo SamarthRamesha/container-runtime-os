@@ -1,3 +1,4 @@
+//(Samarth)
 #include <stdio.h>
 #include <unistd.h>
 #include <sys/types.h>
@@ -7,7 +8,7 @@
 #include <stdlib.h>
 #include <signal.h>
 
-//container metadata (Samarth + Ritesh)
+//container metadata (Samarth)
 typedef struct {
     int id;
     pid_t pid;
